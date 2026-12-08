@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import httpx
 from qdrant_client import QdrantClient, models
 
 from app.docs import Chunk
@@ -27,7 +28,10 @@ class Hit:
 
 
 def make_client(url: str, api_key: str | None, timeout: int = 60) -> QdrantClient:
-    return QdrantClient(url=url, api_key=api_key, timeout=timeout)
+    # httpx closes idle connections after 5s. Between questions the LLM takes longer than that, so every search
+    # paid a fresh TLS handshake to the cloud region (~+0.7-1.1s measured). Keep the connection open instead.
+    limits = httpx.Limits(max_keepalive_connections=10, keepalive_expiry=300)
+    return QdrantClient(url=url, api_key=api_key, timeout=timeout, limits=limits)
 
 
 class VectorStore:

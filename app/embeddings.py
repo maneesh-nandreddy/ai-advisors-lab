@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from typing import Protocol
 
 import requests
@@ -23,13 +24,16 @@ def _normalize(v: list[float]) -> list[float]:
 class OllamaEmbedder:
     """Qwen3-Embedding is instruction-aware: queries get a task prefix, documents do not."""
 
-    def __init__(self, base_url: str, model: str, timeout: float = 120):
+    def __init__(self, base_url: str, model: str, timeout: float = 120, cache_size: int = 256):
         self.url = f"{base_url}/api/embed"
         self.model = model
         self.timeout = timeout
+        self.http = requests.Session()  # reuse the TCP connection between calls
+        self._cache: OrderedDict[str, list[float]] = OrderedDict()
+        self._cache_size = cache_size
 
     def _embed(self, inputs: list[str]) -> list[list[float]]:
-        r = requests.post(self.url, json={"model": self.model, "input": inputs, "keep_alive": "30m"}, timeout=self.timeout)
+        r = self.http.post(self.url, json={"model": self.model, "input": inputs, "keep_alive": "30m"}, timeout=self.timeout)
         r.raise_for_status()
         return [_normalize(v) for v in r.json()["embeddings"]]
 
@@ -40,7 +44,14 @@ class OllamaEmbedder:
         return out
 
     def embed_query(self, text: str) -> list[float]:
-        return self._embed([f"Instruct: {QUERY_INSTRUCTION}\nQuery: {text}"])[0]
+        if text in self._cache:
+            self._cache.move_to_end(text)
+            return self._cache[text]
+        vec = self._embed([f"Instruct: {QUERY_INSTRUCTION}\nQuery: {text}"])[0]
+        self._cache[text] = vec
+        while len(self._cache) > self._cache_size:
+            self._cache.popitem(last=False)
+        return vec
 
 
 class Bm25Encoder:

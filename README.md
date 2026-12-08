@@ -76,3 +76,24 @@ First call also pays ~7 s model load; `keep_alive` avoids it afterwards.
 
 ## Next
 Real, reviewed sources and a bigger eval set · reranker · per-sentence faithfulness check · model comparison (R08) · wire the same contract behind the IncorpOS AI gateway (AI-P00 first).
+
+## Warm HTTP service (low latency)
+
+```bash
+pip install -r requirements.txt
+uvicorn app.server:app --port 8001        # loads models + opens connections at start-up
+curl -s localhost:8001/health
+curl -s localhost:8001/ask -H 'content-type: application/json' \
+     -d '{"question":"Do I need a director who lives in Singapore?","jurisdiction":"SG"}'
+curl -sN localhost:8001/ask/stream -H 'content-type: application/json' -d '{"question":"...","jurisdiction":"SG"}'
+python -m scripts.bench                   # p50/p95 first-token and total latency against the running server
+pytest                                    # runs offline (fake encoders, in-memory Qdrant)
+```
+
+- `/ask/stream` is Server-Sent Events: `sources`, many `token`, then `done` (full structured result; authoritative).
+- Questions that ask how to break the law (tax evasion, laundering, fake records) are declined by `app/guard.py`
+  before retrieval or the model runs. Extend its patterns when you find new phrasings; add them to `eval/questions.jsonl`.
+- Repeated questions are served from an in-process cache (temperature 0, fixed seed). After re-running
+  `scripts.ingest` while the server is up, restart it (or call `pipeline.clear_cache()`).
+- Latency notes: Qdrant Cloud is in `sa-east-1`, so each Qdrant call costs ~0.3s of network. Low free RAM makes
+  Ollama page its models out of memory; keep ~6GB free for `qwen3:1.7b` + the embedder.

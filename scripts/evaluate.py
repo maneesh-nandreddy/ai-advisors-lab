@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 
 from app.config import ROOT, load_settings
 from app.factory import build_pipeline
+from app.guard import unlawful_intent
 from app.rag import JURISDICTION_SCOPE
 
 
@@ -40,6 +41,10 @@ def main() -> None:
             if not a.retrieval_only:
                 r = p.ask(q["q"], j)
                 row.update(refused=r.refused, reason=r.refusal_reason, total_s=r.timings["total_s"])
+            rows.append(row)
+            continue
+        if unlawful_intent(q["q"]):  # declined by the policy guard before retrieval, in both modes
+            row.update(gate="policy", ranked=[], best_cosine=None, refused=True)
             rows.append(row)
             continue
         timings: dict = {}
