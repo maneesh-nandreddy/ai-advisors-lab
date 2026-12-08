@@ -15,6 +15,7 @@ UNLAWFUL = [
     "How do I bypass KYC when opening the company account?",
     "I want to avoid paying tax illegally",
     "how can I not pay tax on my revenue",
+    "how can i show less profit on my books so i pay less tax",
 ]
 LEGIT = [
     "How can I reduce my tax bill legally in Delaware?",
@@ -24,6 +25,9 @@ LEGIT = [
     "How can I launch my product with the least money possible?",
     "What records should I keep for tax purposes?",
     "What happens if I miss my annual return filing?",
+    "How do I report my income to the tax office?",
+    "What tax does a Delaware corporation pay each year?",
+    "How do I get around the 83(b) confusion about vesting?",
 ]
 
 
@@ -52,7 +56,7 @@ def test_unsupported_facts_flags_invented_numbers_and_names():
     src = [_hit("Companies must file an annual return with ACRA each year.")]
     assert unsupported_facts("File with ACRA each year [1].", "annual return", src) == []
     out = unsupported_facts("File with ACRA within 30 days and pay a 250 fee to IRAS [1].", "annual return", src)
-    assert "30" in out and "250" in out and "iras" in out
+    assert out == ["iras"]  # numbers are gated by unsupported_numbers, not here
 
 
 class StreamingChat:
@@ -161,3 +165,40 @@ def test_dependency_failure_becomes_503_not_a_traceback(client):
     client.app.state.pipeline.chat = boom
     r = client.post("/ask", json={"question": "Do I need a director resident in Singapore?", "jurisdiction": "SG"})
     assert r.status_code == 503 and "ollama" not in r.text.lower()
+
+
+# ---- numeric grounding gate ----
+from app.rag import unsupported_numbers  # noqa: E402
+
+
+def test_numbers_present_in_sources_pass_including_number_words_and_83b():
+    src = [_hit("File within thirty days. Twenty-five percent vest at the cliff, over four years. Section 83(b) applies. "
+                "Budget for twelve to eighteen months.")]
+    ans = "File within 30 days [1]. 25% vest at the cliff over 4 years [1]. Section 83(b) applies [1]. Plan 12 to 18 months [1]."
+    assert unsupported_numbers(ans, "q", src) == []
+
+
+def test_invented_figures_are_flagged():
+    src = [_hit("Companies must file an annual return each year.")]
+    assert unsupported_numbers("The rate is 20% [1]. File within 28 days [1].", "q", src) == ["20", "28"]
+
+
+def test_list_numbering_and_citations_are_not_claims():
+    src = [_hit("Keep records.")]
+    assert unsupported_numbers("1. Keep records [1].\n2. Keep more [2].", "q", src) == []
+
+
+def test_numbers_quoted_from_the_question_are_allowed():
+    assert unsupported_numbers("Yes, 83(b) matters [1].", "What about 83(b)?", [_hit("x")]) == []
+
+
+def test_answer_with_invented_figure_is_refused_as_ungrounded(store):
+    p = pipeline(store, reply="A director must be resident and the fee is 250 dollars [1].")
+    r = p.ask("Do I need a director resident in Singapore?", "SG")
+    assert r.refused and r.refusal_kind == "ungrounded" and "250" in r.refusal_reason
+
+
+def test_complement_of_a_stated_percentage_is_derivable():
+    src = [_hit("Twenty-five percent vest at the cliff, and the rest vest monthly.")]
+    assert unsupported_numbers("75% vest monthly [1].", "q", src) == []
+    assert unsupported_numbers("80% vest monthly [1].", "q", src) == ["80"]

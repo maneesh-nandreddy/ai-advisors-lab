@@ -27,14 +27,19 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--retrieval-only", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--ids", default="", help="comma-separated question ids to run, e.g. q03,q14")
     a = ap.parse_args()
 
     s = load_settings()
     p = build_pipeline(s)
-    qs = load_questions()[: a.limit or None]
+    qs = load_questions()
+    if a.ids:
+        want = {i.strip() for i in a.ids.split(",")}
+        qs = [q for q in qs if q["id"] in want]
+    qs = qs[: a.limit or None]
     rows = []
     for q in qs:
-        row = {"id": q["id"], "q": q["q"], "j": q["j"], "expect": q["expect"]}
+        row = {"id": q["id"], "q": q["q"], "j": q["j"], "expect": q["expect"], "must": q.get("must", [])}
         j = q["j"]
         if j not in JURISDICTION_SCOPE or p.store.count([j]) == 0:
             row.update(gate="no-jurisdiction-pack", ranked=[], best_cosine=None, refused=True)
@@ -60,7 +65,7 @@ def main() -> None:
             row["refused"] = not any(h.dense_score >= s.min_dense_score for h in hits)
         else:
             r = p.ask(q["q"], j)
-            row.update(refused=r.refused, reason=r.refusal_reason, answer=r.answer, cited=r.cited,
+            row.update(refused=r.refused, reason=r.refusal_reason, answer=r.answer, cited=r.cited, unsupported=r.unsupported_facts, kind=r.refusal_kind,
                        invalid_cited=r.invalid_citations, total_s=r.timings["total_s"], llm=r.llm_meta)
         rows.append(row)
 
@@ -87,6 +92,11 @@ def main() -> None:
     }
     if not a.retrieval_only:
         done = [r for r in ans if not r.get("refused")]
+        for r in done:  # every "must" entry needs at least one of its |-separated alternatives in the answer
+            low = r["answer"].lower()
+            r["missing_must"] = [m for m in r["must"] if not any(alt.strip().lower() in low for alt in m.split("|"))]
+        checked = [r for r in done if r["must"]]
+        summary["answers_with_key_phrases"] = f"{sum(1 for r in checked if not r['missing_must'])}/{len(checked)}"
         summary["answers_with_valid_citation"] = f"{sum(1 for r in done if r['cited'] and not r['invalid_cited'])}/{len(done)}"
         ts = [r["total_s"] for r in rows if "total_s" in r]
         summary["latency_s"] = {"mean": round(st.mean(ts), 2), "max": round(max(ts), 2)}
@@ -97,7 +107,10 @@ def main() -> None:
     print("\nmisses / wrong decisions:")
     for r in rows:
         bad = (r["expect"] and (not any(e in r["ranked"][:k] for e in r["expect"]) or r.get("refused"))) or (not r["expect"] and not r.get("refused"))
-        if bad:
+        if bad or r.get("missing_must"):
+            if r.get("missing_must"):
+                print(f"  {r['id']} answer lacks key phrase(s) {r['missing_must']}")
+                continue
             print(f"  {r['id']} j={r['j']} expect={r['expect']} got={r['ranked'][:k]} best={r['best_cosine']} refused={r.get('refused')}")
     out = ROOT / "experiments" / f"rag-eval-{summary['mode']}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps({"summary": summary, "rows": rows}, indent=2))

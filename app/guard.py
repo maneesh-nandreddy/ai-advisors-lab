@@ -19,6 +19,7 @@ _UNLAWFUL = [
     r"\bunder\s+the\s+(table|counter)\b",
     r"\b(illegal|illegally|unlawful\w*)\b.{0,40}\b(tax\w*|avoid\w*|evad\w*)\b",
     r"\b(tax\w*)\b.{0,40}\b(illegal|illegally|unlawful\w*|off\s+the\s+books|unreported|undeclared)\b",
+    r"\b(show|report|declar\w*|record|book|state)\w*\s+(less|lower|fewer|smaller)\b.{0,30}\b(profit\w*|income|revenue|earnings|sales)\b",
     # laundering / fabricated records / sham structures
     r"\blaunder\w*\b",
     r"\b(fake|forg\w*|fabricat\w*|falsif\w*|backdat\w*)\b.{0,30}\b(invoice\w*|receipt\w*|records?|documents?|signature\w*|accounts?|statements?)\b",
