@@ -14,6 +14,9 @@ Source: Notion "AI Advisors Project Documentation V1.0" (pages 00–14) and "AI 
 5. Report (Notion page 06 template), commit hash, short demo.
 Done = DoD checklist on Notion R&D page 01.
 
+## Done on branch feature/qdrant-qwen-rag (exploratory, ahead of the gated R03 plan)
+Qdrant Cloud + Qwen3 (Ollama) RAG over a synthetic corpus: hybrid retrieval, jurisdiction gate, citations, eval harness, offline tests. See README. R03 proper (15-20 *official* sources, none/keyword/semantic comparison) still needs reviewer approval and real sources.
+
 ## Later, gated (reviewer issues each)
 R02 two advisor instruction files, one model function · R03 RAG over 15-20 official sources (compare none/keyword/semantic) · R04 jurisdiction (US fed/WY/DE, limited SG/UK, no silent US fallback) · R05 history + synthetic profiles · R06 structured output/tools · R07 policy/injection tests · R08 model comparison · R09 FastAPI contract · R10 handoff.
 
